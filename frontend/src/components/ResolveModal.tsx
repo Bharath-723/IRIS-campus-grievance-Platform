@@ -7,12 +7,19 @@ interface ResolveModalProps {
   issue: Issue | null;
   onClose: () => void;
   onResolved: () => void;
+  defaultResolver?: string;
 }
 
-export const ResolveModal: React.FC<ResolveModalProps> = ({ issue, onClose, onResolved }) => {
-  const [resolvedBy, setResolvedBy] = useState('');
+export const ResolveModal: React.FC<ResolveModalProps> = ({ issue, onClose, onResolved, defaultResolver = '' }) => {
+  const [resolvedBy, setResolvedBy] = useState(defaultResolver);
   const [note, setNote] = useState('');
   const [proofUrl, setProofUrl] = useState('');
+
+  React.useEffect(() => {
+    if (defaultResolver && !resolvedBy) {
+      setResolvedBy(defaultResolver);
+    }
+  }, [defaultResolver, issue]);
   const [uploadedFile, setUploadedFile] = useState<{
     name: string;
     size: number;

@@ -5,7 +5,7 @@ from flask import Flask, jsonify, request, send_from_directory, Response
 from werkzeug.utils import secure_filename
 from flask_cors import CORS
 from db import get_db
-from mailer import send_resolution_email
+from mailer import send_resolution_email, send_reward_invitation_email
 from ai_advisor import generate_smart_solution
 
 try:
@@ -473,6 +473,7 @@ def get_top_issues():
             FROM accepted_issues ai
             LEFT JOIN solutions s ON s.issue_id = ai.id
             WHERE COALESCE(ai.reward_given, FALSE) = FALSE
+              AND COALESCE(ai.first_raiser_wants_reward, FALSE) = TRUE
             GROUP BY
                 ai.id, ai.place, ai.representative_issue,
                 ai.severity_level, ai.issue_duration,
@@ -481,7 +482,7 @@ def get_top_issues():
                 ai.status, ai.created_at,
                 ai.ai_category, ai.ai_suggested_solution,
                 ai.ai_best_solution, ai.ai_reason,
-                ai.reward_given
+                ai.reward_given, ai.first_raiser_wants_reward
             ORDER BY ai.frequency DESC, ai.id ASC
             LIMIT 10;
         """)
@@ -526,6 +527,7 @@ def get_top_solutions():
             JOIN accepted_issues ai ON s.issue_id = ai.id
             WHERE LOWER(TRIM(s.solution_text)) NOT IN ('no solution', 'none', 'no', 'n/a', '')
               AND COALESCE(s.reward_given, FALSE) = FALSE
+              AND COALESCE(s.wants_reward, FALSE) = TRUE
             ORDER BY
                 (CASE WHEN s.ai_selected THEN 1 ELSE 0 END) DESC,
                 s.ai_score DESC,
@@ -588,6 +590,78 @@ def issue_solution_reward(solution_id):
         conn.commit()
         conn.close()
         return jsonify({'success': True, 'message': 'Solution reward successfully issued!'})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+# ── SEND REWARD COLLECTION INVITATION EMAIL ──
+@app.route('/api/send-reward-email', methods=['POST'])
+def send_reward_email():
+    try:
+        data = request.get_json() or {}
+        target_type = data.get('type')  # 'ticket' or 'solution'
+        target_id = data.get('id')
+
+        if not target_id:
+            return jsonify({'success': False, 'error': 'Missing id'}), 400
+
+        conn = get_db()
+        cursor = conn.cursor()
+
+        if target_type == 'ticket':
+            cursor.execute("""
+                SELECT representative_issue, place, first_raiser_name, first_raiser_email
+                FROM accepted_issues
+                WHERE id = %s
+            """, (target_id,))
+            row = cursor.fetchone()
+            if not row:
+                conn.close()
+                return jsonify({'success': False, 'error': 'Issue not found'}), 404
+            rep_issue, place, name, email = row
+            award_title = "First-Raiser Consensus Recognition Reward"
+            sol_text = None
+        elif target_type == 'solution':
+            cursor.execute("""
+                SELECT s.solution_text, s.submitter_name, s.submitter_email,
+                       ai.representative_issue, ai.place
+                FROM solutions s
+                JOIN accepted_issues ai ON s.issue_id = ai.id
+                WHERE s.id = %s
+            """, (target_id,))
+            row = cursor.fetchone()
+            if not row:
+                conn.close()
+                return jsonify({'success': False, 'error': 'Solution not found'}), 404
+            sol_text, name, email, rep_issue, place = row
+            award_title = "Best Solution Contribution Reward"
+        else:
+            conn.close()
+            return jsonify({'success': False, 'error': 'Invalid type'}), 400
+
+        conn.close()
+
+        if not email or email.endswith('@campus.local') or '@' not in email:
+            return jsonify({
+                'success': False,
+                'error': f'No valid personal email found for {name or "winner"}. Cannot send reward email.'
+            }), 400
+
+        result = send_reward_invitation_email(
+            to_email=email,
+            recipient_name=name,
+            award_title=award_title,
+            issue_title=rep_issue,
+            place=place,
+            solution_text=sol_text
+        )
+
+        return jsonify({
+            'success': True,
+            'message': f"Reward email sent successfully to {name} ({email})!",
+            'recipient': email,
+            'dispatched': result.get('dispatched', 'simulated')
+        })
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 

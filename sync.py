@@ -332,7 +332,7 @@ def run_majority_filter(cursor):
             (place, representative_issue, severity_level,
              issue_duration, frequency,
              first_raiser_name, first_raiser_email,
-             media_url, ai_category)
+             media_url, ai_category, first_raiser_wants_reward)
         SELECT
             rs.place,
             rs.issue,
@@ -342,7 +342,8 @@ def run_majority_filter(cursor):
             first_rs.full_name,
             first_rs.email,
             first_rs.media_url,
-            first_rs.ai_category
+            first_rs.ai_category,
+            first_rs.wants_reward
         FROM raw_submissions rs
         JOIN (
             SELECT text_hash, MIN(id) AS min_id
@@ -352,7 +353,8 @@ def run_majority_filter(cursor):
         WHERE rs.is_duplicate = FALSE
         GROUP BY rs.text_hash, rs.place, rs.issue,
                  first_rs.full_name, first_rs.email,
-                 first_rs.media_url, first_rs.ai_category
+                 first_rs.media_url, first_rs.ai_category,
+                 first_rs.wants_reward
         HAVING COUNT(*) >= %s
         AND NOT EXISTS (
             SELECT 1 FROM accepted_issues ai

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { DashboardStats, Issue, ResolvedIssue, TopSolution, WinnersData } from './types';
+import { AuthUser, DashboardStats, Issue, ResolvedIssue, TopSolution, WinnersData } from './types';
 import { fetchIssues, fetchStats, fetchTopIssues, fetchTopSolutions, fetchResolvedIssues, fetchWinners, markSolutionUnique, issueTicketReward, issueSolutionReward, triggerSync } from './services/api';
+import { LoginPage } from './components/LoginPage';
 import { Navbar } from './components/Navbar';
 import { Toolbar } from './components/Toolbar';
 import { IssueCard } from './components/IssueCard';
@@ -37,6 +38,25 @@ export const App: React.FC = () => {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     return (localStorage.getItem('iris_theme') as 'dark' | 'light') || 'dark';
   });
+
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
+    try {
+      const saved = localStorage.getItem('iris_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleLogin = (user: AuthUser) => {
+    setCurrentUser(user);
+    localStorage.setItem('iris_user', JSON.stringify(user));
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    localStorage.removeItem('iris_user');
+  };
 
   const [activeTab, setActiveTab] = useState<'all' | 'top_tickets' | 'top_solutions' | 'resolved' | 'previous_winners'>('all');
   const [activeSeverity, setActiveSeverity] = useState('all');
@@ -171,6 +191,10 @@ export const App: React.FC = () => {
     });
   }, [issues, activeSeverity, activeCategory, activeStatus, searchQuery]);
 
+  if (!currentUser) {
+    return <LoginPage onLogin={handleLogin} />;
+  }
+
   return (
     <div>
       <Navbar
@@ -183,6 +207,8 @@ export const App: React.FC = () => {
         onSelectTab={setActiveTab}
         onSync={handleManualSync}
         isSyncing={isSyncing}
+        user={currentUser}
+        onLogout={handleLogout}
       />
 
       {activeTab === 'all' && (
@@ -284,6 +310,7 @@ export const App: React.FC = () => {
         issue={resolveIssue}
         onClose={() => setResolveIssue(null)}
         onResolved={loadData}
+        defaultResolver={currentUser?.name && currentUser.name !== 'Guest User' ? currentUser.name : ''}
       />
 
       <LightboxModal

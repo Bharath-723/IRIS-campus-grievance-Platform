@@ -1,5 +1,12 @@
 export type SeverityLevel = 'Critical' | 'High' | 'Medium' | 'Low';
 export type IssueStatus = 'open' | 'in_progress' | 'resolved';
+export type UserRole = 'club_member' | 'college_admin' | 'guest';
+
+export interface AuthUser {
+  name: string;
+  email: string;
+  role: UserRole;
+}
 
 export interface Issue {
   id: number;

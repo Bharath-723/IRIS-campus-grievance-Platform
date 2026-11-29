@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Issue } from '../types';
-import { requestAiRecommendation } from '../services/api';
-import { Trophy, Flame, MapPin, Award, CheckCircle, Clock, Gift, Sparkles, Users } from 'lucide-react';
+import { requestAiRecommendation, sendRewardEmail } from '../services/api';
+import { Trophy, Flame, MapPin, Award, CheckCircle, Clock, Gift, Sparkles, Users, Mail } from 'lucide-react';
 
 interface TopTicketsViewProps {
   issues: Issue[];
@@ -66,6 +66,32 @@ const TopTicketCard: React.FC<TopTicketCardProps> = ({
       alert('Could not refresh AI recommendation: ' + err);
     } finally {
       setIsGeneratingAi(false);
+    }
+  };
+
+  const [isSendingMail, setIsSendingMail] = useState(false);
+
+  const handleSendMail = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!issue.first_raiser_email || issue.first_raiser_email.endsWith('@campus.local') || !issue.first_raiser_email.includes('@')) {
+      alert(`Cannot send email: No personal email address available for ${issue.first_raiser_name || 'this student'}.`);
+      return;
+    }
+
+    const recipient = issue.first_raiser_name || 'Student';
+    const confirmed = window.confirm(
+      `Send official reward collection invitation email to ${recipient} (${issue.first_raiser_email})?\n\nThey will receive an email stating:\n"Ohhh!! You have won the contest of IRIS club, collect your reward with IRIS club... for confirming to collect reward reply to this mail"`
+    );
+    if (!confirmed) return;
+
+    setIsSendingMail(true);
+    try {
+      const res = await sendRewardEmail('ticket', issue.id);
+      alert(res.message || '🎉 Reward email dispatched successfully!');
+    } catch (err) {
+      alert('Failed to send reward email: ' + err);
+    } finally {
+      setIsSendingMail(false);
     }
   };
 
@@ -154,13 +180,22 @@ const TopTicketCard: React.FC<TopTicketCardProps> = ({
 
           <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)' }}>
             {rank === 1 && (
-              <button
-                className="btn-issue-reward-prominent"
-                onClick={() => onIssueReward(issue)}
-                style={{ marginBottom: 6 }}
-              >
-                <Gift size={13} /> Issue Reward to Student
-              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end', marginBottom: 8 }}>
+                <button
+                  className="btn-issue-reward-prominent"
+                  onClick={() => onIssueReward(issue)}
+                >
+                  <Gift size={13} /> Issue Reward to Student
+                </button>
+                <button
+                  className="btn-send-reward-mail"
+                  onClick={handleSendMail}
+                  disabled={isSendingMail}
+                  title="Send official reward collection email inviting the student to collect reward"
+                >
+                  <Mail size={13} /> {isSendingMail ? 'Sending Email...' : '✉ Send Reward Mail'}
+                </button>
+              </div>
             )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'flex-end' }}>
               <Clock size={13} /> First reported

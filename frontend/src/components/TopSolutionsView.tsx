@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { TopSolution } from '../types';
-import { Crown, Sparkles, Award, CheckCircle, ThumbsUp, Star, Gift } from 'lucide-react';
+import { sendRewardEmail } from '../services/api';
+import { Crown, Sparkles, Award, CheckCircle, ThumbsUp, Star, Gift, Mail } from 'lucide-react';
 
 interface TopSolutionsViewProps {
   winner: TopSolution | null;
@@ -15,6 +16,8 @@ export const TopSolutionsView: React.FC<TopSolutionsViewProps> = ({
   onMarkUnique,
   onIssueReward,
 }) => {
+  const [isSendingMail, setIsSendingMail] = useState(false);
+
   const handleIssueRewardClick = (sol: TopSolution) => {
     const recipient = sol.submitter_name || 'this student';
     const confirmed = window.confirm(
@@ -22,6 +25,29 @@ export const TopSolutionsView: React.FC<TopSolutionsViewProps> = ({
     );
     if (confirmed) {
       onIssueReward(sol.id);
+    }
+  };
+
+  const handleSendMailClick = async (sol: TopSolution) => {
+    if (!sol.submitter_email || sol.submitter_email.endsWith('@campus.local') || !sol.submitter_email.includes('@')) {
+      alert(`Cannot send email: No personal email address available for ${sol.submitter_name || 'this student'}.`);
+      return;
+    }
+
+    const recipient = sol.submitter_name || 'Student';
+    const confirmed = window.confirm(
+      `Send official reward collection invitation email to ${recipient} (${sol.submitter_email})?\n\nThey will receive an email stating:\n"Ohhh!! You have won the contest of IRIS club, collect your reward with IRIS club... for confirming to collect reward reply to this mail"`
+    );
+    if (!confirmed) return;
+
+    setIsSendingMail(true);
+    try {
+      const res = await sendRewardEmail('solution', sol.id);
+      alert(res.message || '🎉 Reward email dispatched successfully!');
+    } catch (err) {
+      alert('Failed to send reward email: ' + err);
+    } finally {
+      setIsSendingMail(false);
     }
   };
   return (
@@ -92,13 +118,22 @@ export const TopSolutionsView: React.FC<TopSolutionsViewProps> = ({
                 </span>
               </div>
 
-              <button
-                className="btn-issue-reward-solution"
-                onClick={() => handleIssueRewardClick(winner)}
-                style={{ marginTop: 14 }}
-              >
-                <Gift size={14} /> Issue Reward to Winner
-              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
+                <button
+                  className="btn-issue-reward-solution"
+                  onClick={() => handleIssueRewardClick(winner)}
+                >
+                  <Gift size={14} /> Issue Reward to Winner
+                </button>
+                <button
+                  className="btn-send-reward-mail"
+                  onClick={() => handleSendMailClick(winner)}
+                  disabled={isSendingMail}
+                  title="Send official reward collection invitation email to this winning student"
+                >
+                  <Mail size={14} /> {isSendingMail ? 'Sending Email...' : '✉ Send Reward Mail'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

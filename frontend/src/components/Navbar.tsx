@@ -1,6 +1,6 @@
 import React from 'react';
-import { DashboardStats } from '../types';
-import { Sun, Moon, LayoutGrid, Flame, Sparkles, CheckCircle2, Trophy, RefreshCw } from 'lucide-react';
+import { AuthUser, DashboardStats } from '../types';
+import { Sun, Moon, LayoutGrid, Flame, Sparkles, CheckCircle2, Trophy, RefreshCw, LogOut, User as UserIcon } from 'lucide-react';
 
 interface NavbarProps {
   stats: DashboardStats;
@@ -12,6 +12,8 @@ interface NavbarProps {
   onSelectTab: (tab: 'all' | 'top_tickets' | 'top_solutions' | 'resolved' | 'previous_winners') => void;
   onSync?: () => void;
   isSyncing?: boolean;
+  user?: AuthUser | null;
+  onLogout?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -24,6 +26,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectTab,
   onSync,
   isSyncing = false,
+  user,
+  onLogout,
 }) => {
   return (
     <header>
@@ -127,6 +131,25 @@ export const Navbar: React.FC<NavbarProps> = ({
             <RefreshCw size={14} className={isSyncing ? 'spin-icon' : ''} />
             <span>{isSyncing ? 'Syncing...' : 'Sync Sheet'}</span>
           </button>
+        )}
+
+        {user && (
+          <div className="user-profile-badge">
+            <UserIcon size={13} color="var(--accent)" />
+            <span style={{ fontWeight: 700, color: 'var(--text)' }}>{user.name}</span>
+            <span className={`user-role-pill ${user.role}`}>
+              {user.role === 'club_member' ? 'Member' : user.role === 'college_admin' ? 'Admin' : 'Guest'}
+            </span>
+            {onLogout && (
+              <button
+                className="btn-logout"
+                onClick={onLogout}
+                title="Sign out of IRIS dashboard"
+              >
+                <LogOut size={13} style={{ display: 'inline', verticalAlign: '-1px' }} />
+              </button>
+            )}
+          </div>
         )}
 
         <button className="theme-toggle-btn" onClick={onToggleTheme} title="Toggle theme">

@@ -159,6 +159,21 @@ export async function triggerSync(): Promise<{ success: boolean; message: string
   return data;
 }
 
+export async function sendRewardEmail(type: 'ticket' | 'solution', id: number): Promise<{
+  success: boolean;
+  message: string;
+  recipient?: string;
+}> {
+  const res = await fetch(`${API_BASE}/send-reward-email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type, id }),
+  });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.error || 'Failed to send reward email');
+  return data;
+}
+
 export function getImageUrl(url?: string): string {
   if (!url) return '';
   const match = url.match(/id=([a-zA-Z0-9_-]+)/) || url.match(/\/d\/([a-zA-Z0-9_-]+)/);
