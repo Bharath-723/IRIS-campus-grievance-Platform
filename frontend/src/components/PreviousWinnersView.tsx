@@ -81,7 +81,7 @@ export const PreviousWinnersView: React.FC<PreviousWinnersViewProps> = ({
   };
 
   return (
-    <div style={{ maxWidth: 1260, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div style={{ maxWidth: 1280, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
       {/* Banner */}
       <div className="top-banner">
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Issue } from '../types';
-import { requestAiRecommendation, sendRewardEmail } from '../services/api';
-import { Trophy, Flame, MapPin, Award, CheckCircle, Clock, Gift, Sparkles, Users, Mail } from 'lucide-react';
+import { requestAiRecommendation } from '../services/api';
+import { Trophy, Flame, MapPin, Award, CheckCircle, Clock, Gift, Sparkles, Users } from 'lucide-react';
 
 interface TopTicketsViewProps {
   issues: Issue[];
@@ -69,32 +69,6 @@ const TopTicketCard: React.FC<TopTicketCardProps> = ({
     }
   };
 
-  const [isSendingMail, setIsSendingMail] = useState(false);
-
-  const handleSendMail = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!issue.first_raiser_email || issue.first_raiser_email.endsWith('@campus.local') || !issue.first_raiser_email.includes('@')) {
-      alert(`Cannot send email: No personal email address available for ${issue.first_raiser_name || 'this student'}.`);
-      return;
-    }
-
-    const recipient = issue.first_raiser_name || 'Student';
-    const confirmed = window.confirm(
-      `Send official reward collection invitation email to ${recipient} (${issue.first_raiser_email})?\n\nThey will receive an email stating:\n"Ohhh!! You have won the contest of IRIS club, collect your reward with IRIS club... for confirming to collect reward reply to this mail"`
-    );
-    if (!confirmed) return;
-
-    setIsSendingMail(true);
-    try {
-      const res = await sendRewardEmail('ticket', issue.id);
-      alert(res.message || '🎉 Reward email dispatched successfully!');
-    } catch (err) {
-      alert('Failed to send reward email: ' + err);
-    } finally {
-      setIsSendingMail(false);
-    }
-  };
-
   const rankInfo = getRankBadge(rank);
   const hasRaiserName = Boolean(issue.first_raiser_name && !issue.first_raiser_name.toLowerCase().includes('anonymous'));
   const hasRaiserEmail = Boolean(issue.first_raiser_email && !issue.first_raiser_email.endsWith('@campus.local'));
@@ -129,16 +103,6 @@ const TopTicketCard: React.FC<TopTicketCardProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {rank === 1 && (
-            <button
-              className="btn-issue-reward"
-              onClick={() => onIssueReward(issue)}
-              title="Issue official reward to this student and move to Previous Winners"
-            >
-              <Gift size={13} /> Issue Reward
-            </button>
-          )}
-
           <div className="status-dot">
             <div className={`dot dot-${issue.status || 'open'}`} />
             {(issue.status || 'open').replace('_', ' ')}
@@ -180,20 +144,13 @@ const TopTicketCard: React.FC<TopTicketCardProps> = ({
 
           <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)' }}>
             {rank === 1 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end', marginBottom: 8 }}>
+              <div style={{ marginBottom: 8, display: 'flex', justifyContent: 'flex-end' }}>
                 <button
                   className="btn-issue-reward-prominent"
                   onClick={() => onIssueReward(issue)}
+                  title="Officially award student, send reward collection email, and move to Previous Winners"
                 >
                   <Gift size={13} /> Issue Reward to Student
-                </button>
-                <button
-                  className="btn-send-reward-mail"
-                  onClick={handleSendMail}
-                  disabled={isSendingMail}
-                  title="Send official reward collection email inviting the student to collect reward"
-                >
-                  <Mail size={13} /> {isSendingMail ? 'Sending Email...' : '✉ Send Reward Mail'}
                 </button>
               </div>
             )}
@@ -297,8 +254,11 @@ export const TopTicketsView: React.FC<TopTicketsViewProps> = ({
 }) => {
   const handleIssueRewardClick = (issue: Issue) => {
     const recipient = issue.first_raiser_name || 'this student';
+    const emailNotice = issue.first_raiser_email && !issue.first_raiser_email.endsWith('@campus.local') && issue.first_raiser_email.includes('@')
+      ? `\n\n✉ An official reward collection confirmation email will automatically be sent to ${issue.first_raiser_email}.`
+      : '';
     const confirmed = window.confirm(
-      `Issue First-Raiser Consensus Reward to ${recipient} for "${issue.representative_issue}"?\n\nThis will officially award the student and move them to Previous Winners. The card will be removed from Top Tickets.`
+      `Issue First-Raiser Consensus Reward to ${recipient} for "${issue.representative_issue}"?${emailNotice}\n\nThis will officially award the student and move them to Previous Winners. The card will be removed from Top Tickets.`
     );
     if (confirmed) {
       onIssueReward(issue.id);
@@ -306,7 +266,7 @@ export const TopTicketsView: React.FC<TopTicketsViewProps> = ({
   };
 
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div style={{ maxWidth: 1280, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
       {/* View Header Banner */}
       <div className="top-banner">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

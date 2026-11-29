@@ -222,7 +222,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      <main style={{ paddingTop: 24, paddingBottom: 40 }}>
+      <main style={{ paddingTop: 20, paddingBottom: 40, maxWidth: 1360, margin: '0 auto', paddingLeft: 'clamp(12px, 2vw, 28px)', paddingRight: 'clamp(12px, 2vw, 28px)', width: '100%', boxSizing: 'border-box' }}>
         {activeTab === 'all' && (
           filteredIssues.length === 0 ? (
             <div className="empty-state">

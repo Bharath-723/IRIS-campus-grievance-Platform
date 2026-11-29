@@ -564,14 +564,39 @@ def issue_ticket_reward(issue_id):
             UPDATE accepted_issues
             SET reward_given = TRUE, reward_given_at = NOW(), updated_at = NOW()
             WHERE id = %s
+            RETURNING representative_issue, place, first_raiser_name, first_raiser_email
         """, (issue_id,))
+        row = cursor.fetchone()
         cursor.execute("""
             INSERT INTO resolution_log (issue_id, action_by, action_note, escalated)
             VALUES (%s, 'admin', 'Admin issued First-Raiser Consensus Reward to student', FALSE)
         """, (issue_id,))
         conn.commit()
         conn.close()
-        return jsonify({'success': True, 'message': 'Ticket reward successfully issued!'})
+
+        email_sent = False
+        email_addr = ""
+        if row:
+            rep_issue, place, name, email = row
+            email_addr = email or ""
+            if email and not email.endswith('@campus.local') and '@' in email:
+                try:
+                    from mailer import send_reward_invitation_email
+                    send_reward_invitation_email(
+                        to_email=email,
+                        recipient_name=name,
+                        award_title="First-Raiser Consensus Recognition Reward",
+                        issue_title=rep_issue,
+                        place=place
+                    )
+                    email_sent = True
+                except Exception as mail_err:
+                    print(f"[Reward Email Error]: {mail_err}")
+
+        msg = 'Ticket reward successfully issued!'
+        if email_sent:
+            msg += f' Official reward invitation email dispatched to {email_addr}.'
+        return jsonify({'success': True, 'message': msg})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -586,10 +611,40 @@ def issue_solution_reward(solution_id):
             UPDATE solutions
             SET reward_given = TRUE, reward_given_at = NOW()
             WHERE id = %s
+            RETURNING solution_text, submitter_name, submitter_email, issue_id
         """, (solution_id,))
+        row = cursor.fetchone()
         conn.commit()
+
+        email_sent = False
+        email_addr = ""
+        if row:
+            sol_text, name, email, issue_id = row
+            email_addr = email or ""
+            cursor.execute("SELECT representative_issue, place FROM accepted_issues WHERE id = %s", (issue_id,))
+            issue_info = cursor.fetchone()
+            rep_issue = issue_info[0] if issue_info else "Campus Grievance Solution"
+            place = issue_info[1] if issue_info else "Campus"
+            if email and not email.endswith('@campus.local') and '@' in email:
+                try:
+                    from mailer import send_reward_invitation_email
+                    send_reward_invitation_email(
+                        to_email=email,
+                        recipient_name=name,
+                        award_title="Best Solution Contribution Reward",
+                        issue_title=rep_issue,
+                        place=place,
+                        solution_text=sol_text
+                    )
+                    email_sent = True
+                except Exception as mail_err:
+                    print(f"[Reward Email Error]: {mail_err}")
+
         conn.close()
-        return jsonify({'success': True, 'message': 'Solution reward successfully issued!'})
+        msg = 'Solution reward successfully issued!'
+        if email_sent:
+            msg += f' Official reward invitation email dispatched to {email_addr}.'
+        return jsonify({'success': True, 'message': msg})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 

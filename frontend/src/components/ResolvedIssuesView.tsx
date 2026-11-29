@@ -144,7 +144,7 @@ export const ResolvedIssuesView: React.FC<ResolvedIssuesViewProps> = ({
   }, [issues, timeFilter, searchQuery]);
 
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ maxWidth: 1280, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* Banner */}
       <div className="top-banner">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

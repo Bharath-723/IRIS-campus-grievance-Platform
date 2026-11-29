@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { TopSolution } from '../types';
-import { sendRewardEmail } from '../services/api';
-import { Crown, Sparkles, Award, CheckCircle, ThumbsUp, Star, Gift, Mail } from 'lucide-react';
+import { Crown, Sparkles, Award, CheckCircle, ThumbsUp, Star, Gift } from 'lucide-react';
 
 interface TopSolutionsViewProps {
   winner: TopSolution | null;
@@ -16,42 +15,21 @@ export const TopSolutionsView: React.FC<TopSolutionsViewProps> = ({
   onMarkUnique,
   onIssueReward,
 }) => {
-  const [isSendingMail, setIsSendingMail] = useState(false);
-
   const handleIssueRewardClick = (sol: TopSolution) => {
     const recipient = sol.submitter_name || 'this student';
+    const emailNotice = sol.submitter_email && !sol.submitter_email.endsWith('@campus.local') && sol.submitter_email.includes('@')
+      ? `\n\n✉ An official reward collection confirmation email will automatically be sent to ${sol.submitter_email}.`
+      : '';
     const confirmed = window.confirm(
-      `Issue Best Solution Contribution Reward to ${recipient} for "${sol.solution_text}"?\n\nThis will officially award the student and move them to Previous Winners. This solution will be removed from Top Solutions.`
+      `Issue Best Solution Contribution Reward to ${recipient} for "${sol.solution_text}"?${emailNotice}\n\nThis will officially award the student and move them to Previous Winners. This solution will be removed from Top Solutions.`
     );
     if (confirmed) {
       onIssueReward(sol.id);
     }
   };
 
-  const handleSendMailClick = async (sol: TopSolution) => {
-    if (!sol.submitter_email || sol.submitter_email.endsWith('@campus.local') || !sol.submitter_email.includes('@')) {
-      alert(`Cannot send email: No personal email address available for ${sol.submitter_name || 'this student'}.`);
-      return;
-    }
-
-    const recipient = sol.submitter_name || 'Student';
-    const confirmed = window.confirm(
-      `Send official reward collection invitation email to ${recipient} (${sol.submitter_email})?\n\nThey will receive an email stating:\n"Ohhh!! You have won the contest of IRIS club, collect your reward with IRIS club... for confirming to collect reward reply to this mail"`
-    );
-    if (!confirmed) return;
-
-    setIsSendingMail(true);
-    try {
-      const res = await sendRewardEmail('solution', sol.id);
-      alert(res.message || '🎉 Reward email dispatched successfully!');
-    } catch (err) {
-      alert('Failed to send reward email: ' + err);
-    } finally {
-      setIsSendingMail(false);
-    }
-  };
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div style={{ maxWidth: 1280, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
       {/* Banner */}
       <div className="top-banner">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -118,20 +96,13 @@ export const TopSolutionsView: React.FC<TopSolutionsViewProps> = ({
                 </span>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
+              <div style={{ marginTop: 14 }}>
                 <button
                   className="btn-issue-reward-solution"
                   onClick={() => handleIssueRewardClick(winner)}
+                  title="Officially award this student, send reward collection email, and move to Previous Winners"
                 >
                   <Gift size={14} /> Issue Reward to Winner
-                </button>
-                <button
-                  className="btn-send-reward-mail"
-                  onClick={() => handleSendMailClick(winner)}
-                  disabled={isSendingMail}
-                  title="Send official reward collection invitation email to this winning student"
-                >
-                  <Mail size={14} /> {isSendingMail ? 'Sending Email...' : '✉ Send Reward Mail'}
                 </button>
               </div>
             </div>

@@ -105,20 +105,22 @@ export async function fetchResolutionRecord(issueId: number): Promise<Resolution
   return data.records;
 }
 
-export async function issueTicketReward(issueId: number): Promise<void> {
+export async function issueTicketReward(issueId: number): Promise<{ success: boolean; message: string }> {
   const res = await fetch(`${API_BASE}/issues/${issueId}/issue-reward`, {
     method: 'POST',
   });
   const data = await res.json();
   if (!data.success) throw new Error(data.error || 'Failed to issue ticket reward');
+  return data;
 }
 
-export async function issueSolutionReward(solutionId: number): Promise<void> {
+export async function issueSolutionReward(solutionId: number): Promise<{ success: boolean; message: string }> {
   const res = await fetch(`${API_BASE}/solutions/${solutionId}/issue-reward`, {
     method: 'POST',
   });
   const data = await res.json();
   if (!data.success) throw new Error(data.error || 'Failed to issue solution reward');
+  return data;
 }
 
 export async function uploadResolutionProof(file: File): Promise<{
