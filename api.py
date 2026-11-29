@@ -26,8 +26,15 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 _drive_creds = None
 def get_drive_token():
     global _drive_creds
-    cred_file = 'Credentials.json' if os.path.exists('Credentials.json') else 'credentials.json'
-    if not os.path.exists(cred_file):
+    possible_paths = [
+        os.getenv('CREDENTIALS_FILE', ''),
+        'Credentials.json',
+        'credentials.json',
+        '/etc/secrets/Credentials.json',
+        '/etc/secrets/credentials.json'
+    ]
+    cred_file = next((p for p in possible_paths if p and os.path.exists(p)), None)
+    if not cred_file:
         return None
     try:
         from google.oauth2 import service_account

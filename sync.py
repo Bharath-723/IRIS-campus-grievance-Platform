@@ -160,7 +160,15 @@ def get_sheet():
         creds_info = json.loads(raw_creds_json)
         creds = Credentials.from_service_account_info(creds_info, scopes=scopes)
     else:
-        creds = Credentials.from_service_account_file(CREDENTIALS, scopes=scopes)
+        possible_paths = [
+            CREDENTIALS,
+            'Credentials.json',
+            'credentials.json',
+            '/etc/secrets/Credentials.json',
+            '/etc/secrets/credentials.json'
+        ]
+        cred_file = next((p for p in possible_paths if p and os.path.exists(p)), CREDENTIALS)
+        creds = Credentials.from_service_account_file(cred_file, scopes=scopes)
     client = gspread.authorize(creds)
     doc = client.open_by_key(SHEET_ID)
 
