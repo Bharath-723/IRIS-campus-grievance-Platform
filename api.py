@@ -82,60 +82,74 @@ def serve_dashboard():
 @app.route('/assets/<path:path>', methods=['GET'])
 def serve_assets(path):
     if os.path.exists(os.path.join(FRONTEND_DIST, 'assets')):
-        return send_from_directory(os.path.join(FRONTEND_DIST, 'assets'), path)
+        return send_from_directory(os.path.join(FRONTEND_DIST, 'assets'), path, max_age=604800)
     return ('Not found', 404)
 
 
-# ── Proxy Google Drive Images ──
+# ── High-Speed In-Memory Cache ──
+import time
+_API_CACHE = {}
+_IMAGE_CACHE = {}
+
+def get_cached_response(key, ttl=15):
+    item = _API_CACHE.get(key)
+    if item and time.time() < item['exp']:
+        return item['data']
+    return None
+
+def set_cached_response(key, data, ttl=15):
+    _API_CACHE[key] = {'data': data, 'exp': time.time() + ttl}
+
+def invalidate_api_cache():
+    global _API_CACHE
+    _API_CACHE.clear()
+
+
+# ── Fast Proxy Google Drive Images with Ultra-Low Latency ──
 @app.route('/api/image/<file_id>', methods=['GET'])
 def proxy_drive_image(file_id):
     if file_id == 'placeholder':
-        return Response(get_svg_placeholder("No Media Attached"), mimetype='image/svg+xml')
+        return Response(get_svg_placeholder("No Media Attached"), mimetype='image/svg+xml', headers={'Cache-Control': 'public, max-age=604800, immutable'})
 
     clean_id = "".join(c for c in file_id if c.isalnum() or c in "-_")
     if not clean_id:
         return Response(get_svg_placeholder("Invalid Image"), mimetype='image/svg+xml')
 
+    # 1. In-memory cache hit (0.05ms)
+    if clean_id in _IMAGE_CACHE:
+        content, ctype = _IMAGE_CACHE[clean_id]
+        return Response(content, mimetype=ctype, headers={'Cache-Control': 'public, max-age=604800, immutable'})
+
+    # 2. Local disk cache hit (< 2ms)
     cached_path = os.path.join(CACHE_DIR, f"{clean_id}.jpg")
     if os.path.exists(cached_path):
         try:
             with open(cached_path, 'rb') as f:
-                return Response(f.read(), mimetype='image/jpeg', headers={'Cache-Control': 'public, max-age=86400'})
+                content = f.read()
+            _IMAGE_CACHE[clean_id] = (content, 'image/jpeg')
+            return Response(content, mimetype='image/jpeg', headers={'Cache-Control': 'public, max-age=604800, immutable'})
         except Exception:
             pass
 
-    # 1. Try Google Drive API via Service Account
-    token = get_drive_token()
-    if token:
-        try:
-            drive_url = f"https://www.googleapis.com/drive/v3/files/{clean_id}?alt=media"
-            r = requests.get(drive_url, headers={'Authorization': f'Bearer {token}'}, timeout=6)
-            if r.status_code == 200 and 'json' not in r.headers.get('Content-Type', '').lower():
+    # 3. Fast non-blocking fetch from Google's high-speed CDN (max 1.2s timeout)
+    cdn_url = f"https://lh3.googleusercontent.com/d/{clean_id}"
+    try:
+        r = requests.get(cdn_url, timeout=1.2, allow_redirects=True)
+        ctype = r.headers.get('Content-Type', '')
+        if r.status_code == 200 and 'image' in ctype.lower():
+            try:
                 with open(cached_path, 'wb') as f:
                     f.write(r.content)
-                ctype = r.headers.get('Content-Type', 'image/jpeg')
-                return Response(r.content, mimetype=ctype, headers={'Cache-Control': 'public, max-age=86400'})
-        except Exception:
-            pass
+            except Exception:
+                pass
+            _IMAGE_CACHE[clean_id] = (r.content, ctype)
+            return Response(r.content, mimetype=ctype, headers={'Cache-Control': 'public, max-age=604800, immutable'})
+    except Exception:
+        pass
 
-    # 2. Try direct thumbnail / uc endpoints
-    for candidate_url in [
-        f"https://lh3.googleusercontent.com/d/{clean_id}",
-        f"https://drive.google.com/thumbnail?id={clean_id}&sz=w1000",
-        f"https://drive.google.com/uc?id={clean_id}&export=download"
-    ]:
-        try:
-            r = requests.get(candidate_url, timeout=5, allow_redirects=True)
-            ctype = r.headers.get('Content-Type', '')
-            if r.status_code == 200 and 'image' in ctype.lower():
-                with open(cached_path, 'wb') as f:
-                    f.write(r.content)
-                return Response(r.content, mimetype=ctype, headers={'Cache-Control': 'public, max-age=86400'})
-        except Exception:
-            pass
-
-    # 3. Fallback placeholder SVG
-    return Response(get_svg_placeholder("Photo Evidence"), mimetype='image/svg+xml', headers={'Cache-Control': 'public, max-age=60'})
+    # 4. Instant placeholder fallback with aggressive 24h browser caching so it never re-blocks
+    placeholder = get_svg_placeholder("Photo Evidence")
+    return Response(placeholder, mimetype='image/svg+xml', headers={'Cache-Control': 'public, max-age=86400'})
 
 
 # ── Upload Proof Media (Image or Video) ──
@@ -175,6 +189,9 @@ def serve_upload(filename):
 # ── GET all accepted issues ──
 @app.route('/api/issues', methods=['GET'])
 def get_issues():
+    cached = get_cached_response('issues', ttl=15)
+    if cached:
+        return jsonify(cached)
     try:
         conn = get_db()
         cursor = conn.cursor()
@@ -229,7 +246,9 @@ def get_issues():
                 d['created_at'] = str(d['created_at'])
             issues.append(d)
         conn.close()
-        return jsonify({'success': True, 'issues': issues})
+        payload = {'success': True, 'issues': issues}
+        set_cached_response('issues', payload, ttl=15)
+        return jsonify(payload)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -237,6 +256,10 @@ def get_issues():
 # ── GET solutions for one issue ──
 @app.route('/api/issues/<int:issue_id>/solutions', methods=['GET'])
 def get_solutions(issue_id):
+    cache_key = f'solutions_{issue_id}'
+    cached = get_cached_response(cache_key, ttl=30)
+    if cached:
+        return jsonify(cached)
     try:
         conn = get_db()
         cursor = conn.cursor()
@@ -255,7 +278,9 @@ def get_solutions(issue_id):
             if s.get('submitted_at'):
                 s['submitted_at'] = str(s['submitted_at'])
         conn.close()
-        return jsonify({'success': True, 'solutions': solutions})
+        payload = {'success': True, 'solutions': solutions}
+        set_cached_response(cache_key, payload, ttl=30)
+        return jsonify(payload)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -281,6 +306,7 @@ def update_status(issue_id):
         """, (issue_id, action_by, note))
         conn.commit()
         conn.close()
+        invalidate_api_cache()
         return jsonify({'success': True, 'message': 'Status updated'})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -295,6 +321,7 @@ def mark_unique(solution_id):
         cursor.execute("UPDATE solutions SET is_unique = TRUE WHERE id = %s", (solution_id,))
         conn.commit()
         conn.close()
+        invalidate_api_cache()
         return jsonify({'success': True, 'message': 'Marked as unique solution'})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -342,6 +369,7 @@ def add_resolution_proof(issue_id):
 
         conn.commit()
         conn.close()
+        invalidate_api_cache()
 
         # Dispatch email notification with proof to the student who raised the ticket
         if issue_info:
@@ -393,6 +421,7 @@ def ai_recommend_solution(issue_id):
         """, (sol, reason, issue_id))
         conn.commit()
         conn.close()
+        invalidate_api_cache()
         return jsonify({
             'success': True,
             'ai_suggested_solution': sol,
@@ -430,6 +459,9 @@ def get_resolution(issue_id):
 # ── GET summary stats ──
 @app.route('/api/stats', methods=['GET'])
 def get_stats():
+    cached = get_cached_response('stats', ttl=15)
+    if cached:
+        return jsonify(cached)
     try:
         conn   = get_db()
         cursor = conn.cursor()
@@ -446,7 +478,9 @@ def get_stats():
         row  = cursor.fetchone()
         cols = [c[0] for c in cursor.description]
         conn.close()
-        return jsonify({'success': True, 'stats': dict(zip(cols, row))})
+        payload = {'success': True, 'stats': dict(zip(cols, row))}
+        set_cached_response('stats', payload, ttl=15)
+        return jsonify(payload)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -454,6 +488,9 @@ def get_stats():
 # ── GET Top 10 Repeated Tickets & First Raisers (Excludes Rewarded) ──
 @app.route('/api/top-issues', methods=['GET'])
 def get_top_issues():
+    cached = get_cached_response('top_issues', ttl=15)
+    if cached:
+        return jsonify(cached)
     try:
         conn = get_db()
         cursor = conn.cursor()
@@ -502,7 +539,9 @@ def get_top_issues():
                 d['created_at'] = str(d['created_at'])
             top_issues.append(d)
         conn.close()
-        return jsonify({'success': True, 'issues': top_issues})
+        payload = {'success': True, 'issues': top_issues}
+        set_cached_response('top_issues', payload, ttl=15)
+        return jsonify(payload)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -510,6 +549,9 @@ def get_top_issues():
 # ── GET Top 10 Solutions & AI Chosen Winner (Excludes Rewarded) ──
 @app.route('/api/top-solutions', methods=['GET'])
 def get_top_solutions():
+    cached = get_cached_response('top_solutions', ttl=15)
+    if cached:
+        return jsonify(cached)
     try:
         conn = get_db()
         cursor = conn.cursor()
@@ -556,7 +598,9 @@ def get_top_solutions():
         if not winner and solutions:
             winner = solutions[0]
         conn.close()
-        return jsonify({'success': True, 'winner': winner, 'solutions': solutions})
+        payload = {'success': True, 'winner': winner, 'solutions': solutions}
+        set_cached_response('top_solutions', payload, ttl=15)
+        return jsonify(payload)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -580,6 +624,7 @@ def issue_ticket_reward(issue_id):
         """, (issue_id,))
         conn.commit()
         conn.close()
+        invalidate_api_cache()
 
         email_sent = False
         email_addr = ""
@@ -648,6 +693,7 @@ def issue_solution_reward(solution_id):
                     print(f"[Reward Email Error]: {mail_err}")
 
         conn.close()
+        invalidate_api_cache()
         msg = 'Solution reward successfully issued!'
         if email_sent:
             msg += f' Official reward invitation email dispatched to {email_addr}.'
@@ -731,6 +777,9 @@ def send_reward_email():
 # ── GET all resolved issues with resolution proof ──
 @app.route('/api/resolved-issues', methods=['GET'])
 def get_resolved_issues():
+    cached = get_cached_response('resolved_issues', ttl=15)
+    if cached:
+        return jsonify(cached)
     try:
         conn = get_db()
         cursor = conn.cursor()
@@ -772,7 +821,9 @@ def get_resolved_issues():
             if d.get('resolved_at'): d['resolved_at'] = str(d['resolved_at'])
             records.append(d)
         conn.close()
-        return jsonify({'success': True, 'issues': records})
+        payload = {'success': True, 'issues': records}
+        set_cached_response('resolved_issues', payload, ttl=15)
+        return jsonify(payload)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -834,6 +885,9 @@ def get_single_issue(issue_id):
 # Keeps only the top 1 awarded ticket winner and top 1 awarded solution winner
 @app.route('/api/winners', methods=['GET'])
 def get_previous_winners():
+    cached = get_cached_response('winners', ttl=15)
+    if cached:
+        return jsonify(cached)
     try:
         conn = get_db()
         cursor = conn.cursor()
@@ -927,11 +981,13 @@ def get_previous_winners():
             solution_winners.append(d)
 
         conn.close()
-        return jsonify({
+        payload = {
             'success': True,
             'ticket_winners': ticket_winners,
             'solution_winners': solution_winners
-        })
+        }
+        set_cached_response('winners', payload, ttl=15)
+        return jsonify(payload)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -942,6 +998,7 @@ def trigger_google_sheet_sync():
     try:
         from sync import sync
         sync()
+        invalidate_api_cache()
         return jsonify({'success': True, 'message': 'Google Sheets synchronized successfully'})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500

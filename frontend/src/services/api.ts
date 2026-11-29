@@ -47,11 +47,25 @@ export async function fetchIssueById(issueId: number): Promise<Issue> {
   return data.issue;
 }
 
+const solutionsCache = new Map<number, Solution[]>();
+
 export async function fetchSolutions(issueId: number): Promise<Solution[]> {
+  if (solutionsCache.has(issueId)) {
+    return solutionsCache.get(issueId)!;
+  }
   const res = await fetch(`${API_BASE}/issues/${issueId}/solutions`);
   const data = await res.json();
   if (!data.success) throw new Error(data.error || 'Failed to fetch solutions');
+  solutionsCache.set(issueId, data.solutions);
   return data.solutions;
+}
+
+export function clearSolutionsCache(issueId?: number): void {
+  if (issueId) {
+    solutionsCache.delete(issueId);
+  } else {
+    solutionsCache.clear();
+  }
 }
 
 export async function fetchStats(): Promise<DashboardStats> {
@@ -96,6 +110,7 @@ export async function markSolutionUnique(solutionId: number): Promise<void> {
   });
   const data = await res.json();
   if (!data.success) throw new Error(data.error || 'Failed to mark unique');
+  clearSolutionsCache();
 }
 
 export async function fetchResolutionRecord(issueId: number): Promise<ResolutionRecord[]> {
